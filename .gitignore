@@ -1,0 +1,9 @@
+# Local user state & build artifacts
+widget-state.json
+AntigravityQuotaWidget.exe
+*.log
+*.pdb
+
+# Legacy prototype scripts (local only)
+AntigravityQuotaWidget.ps1
+Start-QuotaWidget.vbs
