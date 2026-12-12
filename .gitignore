@@ -7,3 +7,9 @@ AntigravityQuotaWidget.exe
 # Legacy prototype scripts (local only)
 AntigravityQuotaWidget.ps1
 Start-QuotaWidget.vbs
+
+# macOS local build artifacts
+macos/AntigravityQuotaWidget.app/
+macos/AppIcon.iconset/
+macos/*.zip
+.DS_Store

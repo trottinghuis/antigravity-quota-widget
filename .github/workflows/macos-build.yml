@@ -1,0 +1,39 @@
+name: Build macOS App
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'macos/**'
+      - '.github/workflows/macos-build.yml'
+  pull_request:
+    paths:
+      - 'macos/**'
+      - '.github/workflows/macos-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build AntigravityQuotaWidget.app & run self-test
+        run: |
+          chmod +x macos/build.sh
+          ./macos/build.sh --self-test
+          ./macos/AntigravityQuotaWidget.app/Contents/MacOS/AntigravityQuotaWidget --version
+
+      - name: Package .app bundle as zip
+        run: |
+          cd macos
+          ditto -c -k --sequesterRsrc --keepParent AntigravityQuotaWidget.app AntigravityQuotaWidget-macos.zip
+          ls -lh AntigravityQuotaWidget-macos.zip
+
+      - name: Upload macOS build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntigravityQuotaWidget-macos
+          path: macos/AntigravityQuotaWidget-macos.zip
+          retention-days: 30
