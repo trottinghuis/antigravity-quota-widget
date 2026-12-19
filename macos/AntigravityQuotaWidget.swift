@@ -7,6 +7,11 @@ struct BucketData {
     let resetTime: String
 }
 
+struct QuotaSnapshot {
+    let buckets: [String: BucketData]
+    let groupDescriptions: [String: String]
+}
+
 struct WidgetState: Codable {
     var x: Double?
     var y: Double?
@@ -100,7 +105,59 @@ enum QuotaLogic {
         }
     }
 
-    static func parseQuotaJSON(_ raw: String) -> Result<[String: BucketData], NSError> {
+    static func formatModelSubtitle(_ description: String, maxChars: Int) -> (subtitle: String, tooltip: String)? {
+        var cleaned = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.isEmpty { return nil }
+
+        if let colonIdx = cleaned.firstIndex(of: ":"),
+           cleaned.distance(from: cleaned.startIndex, to: colonIdx) < 40 {
+            cleaned = String(cleaned[cleaned.index(after: colonIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if cleaned.isEmpty { return nil }
+
+        let tooltip = cleaned
+        var names: [String] = []
+        var seen: Set<String> = []
+        for raw in cleaned.split(separator: ",") {
+            var item = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if item.isEmpty { continue }
+            let lower = item.lowercased()
+            if lower.hasPrefix("gemini ") {
+                item = String(item.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if lower.hasPrefix("claude ") {
+                item = String(item.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if item.isEmpty { continue }
+            let key = item.lowercased()
+            if !seen.contains(key) {
+                seen.insert(key)
+                names.append(item)
+            }
+        }
+
+        if names.isEmpty { return nil }
+
+        var parts: [String] = []
+        var current = ""
+        for (idx, name) in names.enumerated() {
+            let candidate = parts.isEmpty ? name : "\(current) / \(name)"
+            let remainingAfter = names.count - (idx + 1)
+            let reserve = remainingAfter > 0 ? " +\(remainingAfter)".count : 0
+            if !parts.isEmpty && candidate.count + reserve > maxChars {
+                break
+            }
+            parts.append(name)
+            current = candidate
+        }
+
+        let omitted = names.count - parts.count
+        if omitted > 0 {
+            current += " +\(omitted)"
+        }
+        return (current, tooltip)
+    }
+
+    static func parseQuotaJSON(_ raw: String) -> Result<QuotaSnapshot, NSError> {
         guard let data = raw.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let cmd = root["command"] as? [String: Any],
@@ -110,10 +167,17 @@ enum QuotaLogic {
         }
 
         var parsed: [String: BucketData] = [:]
+        var groupDescriptions: [String: String] = [:]
         for g in groups {
             guard let buckets = g["buckets"] as? [[String: Any]] else { continue }
+            var groupKey: String? = nil
             for b in buckets {
                 guard let id = b["id"] as? String else { continue }
+                if groupKey == nil {
+                    let low = id.lowercased()
+                    if low.hasPrefix("gemini-") { groupKey = "gemini" }
+                    else if low.hasPrefix("3p-") { groupKey = "3p" }
+                }
                 let frac: Double
                 if let d = b["remaining_fraction"] as? Double {
                     frac = d
@@ -125,8 +189,12 @@ enum QuotaLogic {
                 let rt = (b["reset_time"] as? String) ?? ""
                 parsed[id] = BucketData(fraction: frac, resetTime: rt)
             }
+            if let gk = groupKey, let desc = g["description"] as? String,
+               !desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                groupDescriptions[gk] = desc
+            }
         }
-        return .success(parsed)
+        return .success(QuotaSnapshot(buckets: parsed, groupDescriptions: groupDescriptions))
     }
 
     static func resolveAgyPath() -> String? {
@@ -182,7 +250,7 @@ enum QuotaLogic {
         return nil
     }
 
-    static func fetchQuotaSync(agyPath: String?, timeoutSeconds: TimeInterval = 20.0) -> Result<[String: BucketData], NSError> {
+    static func fetchQuotaSync(agyPath: String?, timeoutSeconds: TimeInterval = 25.0) -> Result<QuotaSnapshot, NSError> {
         guard let exe = agyPath, FileManager.default.isExecutableFile(atPath: exe) else {
             return .failure(NSError(domain: "QuotaWidget", code: 2, userInfo: [NSLocalizedDescriptionKey: "agy CLI not found"]))
         }
@@ -237,12 +305,14 @@ enum QuotaLogic {
             "data": {
               "groups": [
                 {
+                  "description": "Models within this group: Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator (Neon), Orchestrator (Carbon)",
                   "buckets": [
                     { "id": "gemini-5h", "remaining_fraction": 0.915, "reset_time": "2026-12-15T18:00:00Z" },
                     { "id": "gemini-weekly", "remaining_fraction": 0.62, "reset_time": "2026-12-20T01:07:29Z" }
                   ]
                 },
                 {
+                  "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
                   "buckets": [
                     { "id": "3p-5h", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z" },
                     { "id": "3p-weekly", "remaining_fraction": 0.993, "reset_time": "2026-12-22T14:41:00Z" }
@@ -258,10 +328,19 @@ enum QuotaLogic {
         case .failure(let err):
             fputs("SELF_TEST_FAIL: \(err.localizedDescription)\n", stderr)
             return 1
-        case .success(let buckets):
-            guard buckets.count == 4 else {
-                fputs("SELF_TEST_FAIL: expected 4 buckets, got \(buckets.count)\n", stderr)
+        case .success(let snapshot):
+            guard snapshot.buckets.count == 4 else {
+                fputs("SELF_TEST_FAIL: expected 4 buckets, got \(snapshot.buckets.count)\n", stderr)
                 return 2
+            }
+            guard let gDesc = snapshot.groupDescriptions["gemini"],
+                  let gFmt = formatModelSubtitle(gDesc, maxChars: 38),
+                  gFmt.subtitle == "Neon / Carbon / Helium / Hydrogen +2",
+                  let oDesc = snapshot.groupDescriptions["3p"],
+                  let oFmt = formatModelSubtitle(oDesc, maxChars: 30),
+                  oFmt.subtitle == "Opus 5.5 / Sonnet 5.5" else {
+                fputs("SELF_TEST_FAIL: dynamic subtitle formatting mismatch\n", stderr)
+                return 6
             }
             guard startupIntervalIndex(savedIntervalSeconds: nil) == 3,
                   startupIntervalIndex(savedIntervalSeconds: 300) == 3,
@@ -280,7 +359,7 @@ enum QuotaLogic {
                 fputs("SELF_TEST_FAIL: epoch reset text mismatch\n", stderr)
                 return 5
             }
-            print("SELF_TEST_OK buckets=\(buckets.count) defaultInterval=30m manualPreserved=YES")
+            print("SELF_TEST_OK buckets=\(snapshot.buckets.count) groups=\(snapshot.groupDescriptions.count) defaultInterval=30m manualPreserved=YES")
             return 0
         }
     }
@@ -348,6 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var updatedLabel: NSTextField!
     private var nextRefreshLabel: NSTextField!
     private var rightStatusLabel: NSTextField!
+    private var subtitleLabels: [String: NSTextField] = [:]
     private var controls: [String: BucketUI] = [:]
 
     private var intervalIndex: Int = QuotaLogic.defaultIntervalIndex
@@ -455,7 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return btn
     }
 
-    private func makeCard(title: String, subtitle: String, id5h: String, idWk: String) -> NSView {
+    private func makeCard(groupKey: String, title: String, subtitle: String, id5h: String, idWk: String) -> NSView {
         let card = NSView()
         card.wantsLayer = true
         card.layer?.backgroundColor = NSColor(hex: "#1B1E28").cgColor
@@ -484,7 +564,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         headerRow.alignment = .lastBaseline
         headerRow.translatesAutoresizingMaskIntoConstraints = false
         let titleLbl = makeLabel(title, size: 13, weight: .semibold, color: NSColor(hex: "#F3F4F6"))
+        titleLbl.setContentCompressionResistancePriority(.required, for: .horizontal)
         let subLbl = makeLabel(subtitle, size: 10, weight: .regular, color: NSColor(hex: "#6B7280"), align: .right)
+        subLbl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        subtitleLabels[groupKey] = subLbl
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         headerRow.addArrangedSubview(titleLbl)
@@ -599,12 +682,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         root.addSubview(cardsStack)
 
         let geminiCard = makeCard(
+            groupKey: "gemini",
             title: "Gemini Models",
-            subtitle: "Neon / Carbon / Hydrogen",
+            subtitle: "Neon / Carbon / Helium / Hydrogen",
             id5h: "gemini-5h",
             idWk: "gemini-weekly"
         )
         let otherCard = makeCard(
+            groupKey: "3p",
             title: "Claude & GPT Models",
             subtitle: "Opus / Sonnet",
             id5h: "3p-5h",
@@ -775,6 +860,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func applyGroupSubtitles(_ descriptions: [String: String]) {
+        if let desc = descriptions["gemini"],
+           let lbl = subtitleLabels["gemini"],
+           let fmt = QuotaLogic.formatModelSubtitle(desc, maxChars: 38) {
+            lbl.stringValue = fmt.subtitle
+            lbl.toolTip = fmt.tooltip
+        }
+        if let desc = descriptions["3p"],
+           let lbl = subtitleLabels["3p"],
+           let fmt = QuotaLogic.formatModelSubtitle(desc, maxChars: 30) {
+            lbl.stringValue = fmt.subtitle
+            lbl.toolTip = fmt.tooltip
+        }
+    }
+
     private func applyBucketUI(id: String, data: BucketData) {
         guard let ui = controls[id] else { return }
         let pct = max(0.0, min(100.0, data.fraction * 100.0))
@@ -823,9 +923,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 case .failure(let err):
                     self.statusDot.dotColor = NSColor(hex: "#EF4444")
                     self.updatedLabel.stringValue = err.localizedDescription
-                case .success(let buckets):
-                    self.lastBuckets = buckets
-                    for (id, data) in buckets {
+                case .success(let snapshot):
+                    self.lastBuckets = snapshot.buckets
+                    self.applyGroupSubtitles(snapshot.groupDescriptions)
+                    for (id, data) in snapshot.buckets {
                         self.applyBucketUI(id: id, data: data)
                     }
                     self.statusDot.dotColor = NSColor(hex: "#22C55E")
@@ -889,7 +990,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 let args = CommandLine.arguments
 if args.contains("--version") {
-    print("AntigravityQuotaWidget 1.0.0-macos")
+    print("AntigravityQuotaWidget 1.1.0-macos")
     exit(0)
 }
 if args.contains("--self-test") {

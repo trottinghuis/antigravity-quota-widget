@@ -33,6 +33,12 @@ namespace AntigravityQuotaWidget
         public string ResetTime;
     }
 
+    internal class QuotaSnapshot
+    {
+        public Dictionary<string, BucketData> Buckets = new Dictionary<string, BucketData>();
+        public Dictionary<string, string> GroupDescriptions = new Dictionary<string, string>();
+    }
+
     internal class WidgetState
     {
         public double? Left { get; set; }
@@ -59,6 +65,8 @@ namespace AntigravityQuotaWidget
         private static TextBlock _updatedText;
         private static TextBlock _nextRefreshText;
         private static TextBlock _rightStatusText;
+        private static TextBlock _geminiSubText;
+        private static TextBlock _otherSubText;
         private static Dictionary<string, BucketControls> _controls;
         private static Dictionary<string, BucketData> _lastBuckets = new Dictionary<string, BucketData>();
         private static readonly BrushConverter _brushConverter = new BrushConverter();
@@ -312,10 +320,14 @@ namespace AntigravityQuotaWidget
                 <StackPanel Width='324'>
                     <Border Background='#1B1E28' BorderBrush='#2A2F3D' BorderThickness='1' CornerRadius='8' Padding='12,10' Margin='0,0,0,8'>
                         <StackPanel>
-                            <DockPanel LastChildFill='False' Margin='0,0,0,8'>
-                                <TextBlock Text='Gemini Models' Foreground='#F3F4F6' FontSize='13' FontWeight='SemiBold' DockPanel.Dock='Left'/>
-                                <TextBlock Text='Neon / Carbon / Hydrogen' Foreground='#6B7280' FontSize='10' VerticalAlignment='Bottom' DockPanel.Dock='Right'/>
-                            </DockPanel>
+                            <Grid Margin='0,0,0,8'>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width='Auto'/>
+                                    <ColumnDefinition Width='*'/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column='0' Text='Gemini Models' Foreground='#F3F4F6' FontSize='13' FontWeight='SemiBold' VerticalAlignment='Bottom' Margin='0,0,8,0'/>
+                                <TextBlock x:Name='GeminiSubText' Grid.Column='1' Text='Neon / Carbon / Helium / Hydrogen' Foreground='#6B7280' FontSize='10' VerticalAlignment='Bottom' HorizontalAlignment='Right' TextTrimming='CharacterEllipsis'/>
+                            </Grid>
 
                             <DockPanel LastChildFill='False' Margin='0,0,0,3'>
                                 <TextBlock Text='5-Hour Limit' Foreground='#CBD5E1' FontSize='11' DockPanel.Dock='Left'/>
@@ -341,10 +353,14 @@ namespace AntigravityQuotaWidget
 
                     <Border Background='#1B1E28' BorderBrush='#2A2F3D' BorderThickness='1' CornerRadius='8' Padding='12,10'>
                         <StackPanel>
-                            <DockPanel LastChildFill='False' Margin='0,0,0,8'>
-                                <TextBlock Text='Claude &amp; GPT Models' Foreground='#F3F4F6' FontSize='13' FontWeight='SemiBold' DockPanel.Dock='Left'/>
-                                <TextBlock Text='Opus / Sonnet' Foreground='#6B7280' FontSize='10' VerticalAlignment='Bottom' DockPanel.Dock='Right'/>
-                            </DockPanel>
+                            <Grid Margin='0,0,0,8'>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width='Auto'/>
+                                    <ColumnDefinition Width='*'/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column='0' Text='Claude &amp; GPT Models' Foreground='#F3F4F6' FontSize='13' FontWeight='SemiBold' VerticalAlignment='Bottom' Margin='0,0,8,0'/>
+                                <TextBlock x:Name='OtherSubText' Grid.Column='1' Text='Opus / Sonnet' Foreground='#6B7280' FontSize='10' VerticalAlignment='Bottom' HorizontalAlignment='Right' TextTrimming='CharacterEllipsis'/>
+                            </Grid>
 
                             <DockPanel LastChildFill='False' Margin='0,0,0,3'>
                                 <TextBlock Text='5-Hour Limit' Foreground='#CBD5E1' FontSize='11' DockPanel.Dock='Left'/>
@@ -435,16 +451,22 @@ namespace AntigravityQuotaWidget
             {
                 Window w = LoadWindow();
                 if (w == null) return 2;
-                Dictionary<string, BucketData> parsed;
+                QuotaSnapshot snapshot;
                 string err;
-                if (!FetchQuotaSync(out parsed, out err))
+                if (!FetchQuotaSync(out snapshot, out err))
                 {
                     File.WriteAllText(Path.Combine(_appDir, "smoketest.log"), "FAIL: " + err);
                     return 3;
                 }
                 StringBuilder sb = new StringBuilder();
-                sb.AppendLine("OK buckets=" + parsed.Count + " hiddenDesktop=" + (_hiddenDesktop != IntPtr.Zero ? "YES" : "NO"));
-                foreach (KeyValuePair<string, BucketData> kv in parsed)
+                sb.AppendLine("OK buckets=" + snapshot.Buckets.Count + " groups=" + snapshot.GroupDescriptions.Count + " hiddenDesktop=" + (_hiddenDesktop != IntPtr.Zero ? "YES" : "NO"));
+                foreach (KeyValuePair<string, string> gkv in snapshot.GroupDescriptions)
+                {
+                    string tip;
+                    string sub = FormatModelSubtitle(gkv.Value, gkv.Key == "gemini" ? 38 : 30, out tip);
+                    sb.AppendLine("group[" + gkv.Key + "]=" + (sub ?? "(none)"));
+                }
+                foreach (KeyValuePair<string, BucketData> kv in snapshot.Buckets)
                 {
                     sb.AppendLine(kv.Key + "=" + Math.Round(kv.Value.Fraction * 100.0, 1).ToString(CultureInfo.InvariantCulture) + "% reset=" + kv.Value.ResetTime);
                 }
@@ -534,6 +556,8 @@ namespace AntigravityQuotaWidget
             _updatedText = (TextBlock)_window.FindName("UpdatedText");
             _nextRefreshText = (TextBlock)_window.FindName("NextRefreshText");
             _rightStatusText = (TextBlock)_window.FindName("RightStatusText");
+            _geminiSubText = (TextBlock)_window.FindName("GeminiSubText");
+            _otherSubText = (TextBlock)_window.FindName("OtherSubText");
 
             System.Windows.Controls.Button intervalBtn = (System.Windows.Controls.Button)_window.FindName("IntervalBtn");
             System.Windows.Controls.Button refreshBtn = (System.Windows.Controls.Button)_window.FindName("RefreshBtn");
@@ -762,6 +786,85 @@ namespace AntigravityQuotaWidget
             }
         }
 
+        private static string FormatModelSubtitle(string description, int maxChars, out string tooltip)
+        {
+            tooltip = null;
+            if (string.IsNullOrWhiteSpace(description)) return null;
+
+            string cleaned = description.Trim();
+            int colonIdx = cleaned.IndexOf(':');
+            if (colonIdx >= 0 && colonIdx < 40)
+                cleaned = cleaned.Substring(colonIdx + 1).Trim();
+            if (string.IsNullOrWhiteSpace(cleaned)) return null;
+
+            tooltip = cleaned;
+
+            string[] rawParts = cleaned.Split(',');
+            List<string> names = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in rawParts)
+            {
+                string item = raw.Trim();
+                if (string.IsNullOrEmpty(item)) continue;
+                if (item.StartsWith("Gemini ", StringComparison.OrdinalIgnoreCase))
+                    item = item.Substring(7).Trim();
+                else if (item.StartsWith("Claude ", StringComparison.OrdinalIgnoreCase))
+                    item = item.Substring(7).Trim();
+
+                if (string.IsNullOrEmpty(item)) continue;
+                if (seen.Add(item))
+                    names.Add(item);
+            }
+
+            if (names.Count == 0) return null;
+
+            StringBuilder sb = new StringBuilder();
+            int included = 0;
+            for (int i = 0; i < names.Count; i++)
+            {
+                string candidate = (included == 0) ? names[i] : (sb.ToString() + " / " + names[i]);
+                int remainingAfter = names.Count - (i + 1);
+                int reserve = remainingAfter > 0 ? (" +" + remainingAfter).Length : 0;
+                if (included > 0 && candidate.Length + reserve > maxChars)
+                    break;
+                if (included > 0) sb.Append(" / ");
+                sb.Append(names[i]);
+                included++;
+            }
+
+            int omitted = names.Count - included;
+            if (omitted > 0)
+                sb.Append(" +").Append(omitted);
+
+            return sb.ToString();
+        }
+
+        private static void ApplyGroupSubtitles(Dictionary<string, string> descriptions)
+        {
+            if (descriptions == null) return;
+            string desc;
+            if (_geminiSubText != null && descriptions.TryGetValue("gemini", out desc))
+            {
+                string tip;
+                string sub = FormatModelSubtitle(desc, 38, out tip);
+                if (!string.IsNullOrEmpty(sub))
+                {
+                    _geminiSubText.Text = sub;
+                    _geminiSubText.ToolTip = tip;
+                }
+            }
+            if (_otherSubText != null && descriptions.TryGetValue("3p", out desc))
+            {
+                string tip;
+                string sub = FormatModelSubtitle(desc, 30, out tip);
+                if (!string.IsNullOrEmpty(sub))
+                {
+                    _otherSubText.Text = sub;
+                    _otherSubText.ToolTip = tip;
+                }
+            }
+        }
+
         private static void ApplyBucketUi(string id, double fraction, string resetTimeStr)
         {
             BucketControls c;
@@ -925,7 +1028,7 @@ namespace AntigravityQuotaWidget
             }
         }
 
-        private static bool FetchQuotaSync(out Dictionary<string, BucketData> result, out string error)
+        private static bool FetchQuotaSync(out QuotaSnapshot result, out string error)
         {
             result = null;
             error = null;
@@ -941,7 +1044,7 @@ namespace AntigravityQuotaWidget
                 string stdout;
                 int exitCode;
                 string runErr;
-                if (!RunOnHiddenDesktop(_agyPath, "usage --json", 15000, out stdout, out exitCode, out runErr))
+                if (!RunOnHiddenDesktop(_agyPath, "usage --json", 25000, out stdout, out exitCode, out runErr))
                 {
                     error = runErr ?? "Failed to launch agy";
                     return false;
@@ -969,24 +1072,38 @@ namespace AntigravityQuotaWidget
                     return false;
                 }
 
-                Dictionary<string, BucketData> parsed = new Dictionary<string, BucketData>();
+                QuotaSnapshot snapshot = new QuotaSnapshot();
                 foreach (object gObj in groups)
                 {
                     Dictionary<string, object> g = gObj as Dictionary<string, object>;
                     if (g == null || !g.ContainsKey("buckets")) continue;
                     object[] buckets = g["buckets"] as object[];
                     if (buckets == null) continue;
+
+                    string groupKey = null;
                     foreach (object bObj in buckets)
                     {
                         Dictionary<string, object> b = bObj as Dictionary<string, object>;
                         if (b == null || !b.ContainsKey("id")) continue;
                         string id = Convert.ToString(b["id"]);
+                        if (groupKey == null)
+                        {
+                            if (id.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase)) groupKey = "gemini";
+                            else if (id.StartsWith("3p-", StringComparison.OrdinalIgnoreCase)) groupKey = "3p";
+                        }
                         double frac = b.ContainsKey("remaining_fraction") ? Convert.ToDouble(b["remaining_fraction"], CultureInfo.InvariantCulture) : 0.0;
                         string rt = b.ContainsKey("reset_time") ? Convert.ToString(b["reset_time"]) : "";
-                        parsed[id] = new BucketData { Fraction = frac, ResetTime = rt };
+                        snapshot.Buckets[id] = new BucketData { Fraction = frac, ResetTime = rt };
+                    }
+
+                    if (groupKey != null && g.ContainsKey("description"))
+                    {
+                        string gDesc = Convert.ToString(g["description"]);
+                        if (!string.IsNullOrWhiteSpace(gDesc))
+                            snapshot.GroupDescriptions[groupKey] = gDesc;
                     }
                 }
-                result = parsed;
+                result = snapshot;
                 return true;
             }
             catch (Exception ex)
@@ -1006,9 +1123,9 @@ namespace AntigravityQuotaWidget
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                Dictionary<string, BucketData> parsed;
+                QuotaSnapshot snapshot;
                 string error;
-                bool ok = FetchQuotaSync(out parsed, out error);
+                bool ok = FetchQuotaSync(out snapshot, out error);
 
                 Interlocked.Exchange(ref _isFetching, 0);
 
@@ -1028,15 +1145,16 @@ namespace AntigravityQuotaWidget
                             _nextRefreshText.Text = "Manual";
                         }
 
-                        if (!ok || parsed == null)
+                        if (!ok || snapshot == null)
                         {
                             _statusDot.Fill = MakeBrush("#EF4444");
                             _updatedText.Text = string.IsNullOrEmpty(error) ? "Refresh failed" : error;
                             return;
                         }
 
-                        _lastBuckets = parsed;
-                        foreach (KeyValuePair<string, BucketData> kv in parsed)
+                        _lastBuckets = snapshot.Buckets;
+                        ApplyGroupSubtitles(snapshot.GroupDescriptions);
+                        foreach (KeyValuePair<string, BucketData> kv in snapshot.Buckets)
                         {
                             ApplyBucketUi(kv.Key, kv.Value.Fraction, kv.Value.ResetTime);
                         }

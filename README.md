@@ -7,6 +7,7 @@ A lightweight, native desktop widget for **Windows** and **macOS (Beta)** that m
 - **Zero AI credits used:** Calls the official, documented `agy usage --json` CLI command — no prompts sent, no tokens consumed.
 - **Zero console flashes:** On Windows, runs `agy.exe` (and any background child processes like its periodic auto-updater) on an isolated, invisible Win32 desktop (`CreateDesktopW` + `CreateProcessW`). On macOS, launches `agy` directly via `Foundation.Process` with null stdin/stderr.
 - **Gentle, configurable refresh intervals:** Cycle between `Manual` / `5m` / `15m` / `30m` with a live countdown. Defaults to **`30m`** on startup (only remembers **`Manual`** if closed in Manual mode) to stay polite to Google's backend.
+- **Live model labels:** Dynamically reads the active model list for each quota group directly from `agy usage --json` (with full model details on hover tooltip), so newly released models (such as Gemini Helium) appear automatically without needing a widget update.
 - **Clean dark-mode UI:** Compact, resizable dark window with live color-coded progress bars (green / amber / red), human-readable reset countdowns, and an **Always on Top** pin toggle.
 - **Remembers layout:** Persists window position, size, and Always-on-Top state automatically.
 - **Single-file source, zero external dependencies:** Compiles natively with built-in OS toolchains (`.NET Framework 4.x` on Windows, Apple `swiftc` / AppKit on macOS).
@@ -54,8 +55,8 @@ Optionally drag `macos/AntigravityQuotaWidget.app` into your `/Applications` fol
 - Shortcuts: `Cmd+R` refreshes immediately, `Cmd+T` toggles Always on Top, `Cmd+Q` quits.
 - Settings are stored in `~/Library/Application Support/AntigravityQuotaWidget/widget-state.json`.
 
-### Alternative — Prebuilt Artifact from GitHub Actions
-The latest CI-compiled `AntigravityQuotaWidget-macos.zip` is also available under the **Actions → Build macOS App** tab. *(Because it is unsigned, macOS Gatekeeper may require right-click → Open or `xattr -cr AntigravityQuotaWidget.app` on first launch; building locally with `./macos/build.sh` avoids this completely.)*
+### Alternative — Prebuilt Download from Releases / GitHub Actions
+The prebuilt `AntigravityQuotaWidget-macos.zip` is attached to [Releases](https://github.com/trottinghuis/antigravity-quota-widget/releases) (and latest CI artifacts are under the **Actions → Build macOS App** tab). *(Because it is unsigned, macOS Gatekeeper may require right-click → Open or `xattr -cr AntigravityQuotaWidget.app` on first launch; building locally with `./macos/build.sh` avoids this completely.)*
 
 ---
 
