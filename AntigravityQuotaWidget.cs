@@ -268,13 +268,21 @@ namespace AntigravityQuotaWidget
     <Border BorderBrush='#2A2F3D' BorderThickness='1'>
         <DockPanel LastChildFill='True'>
             <Border DockPanel.Dock='Top' Height='32' Background='#181B23' BorderBrush='#262B38' BorderThickness='0,0,0,1' Padding='10,0,6,0'>
-                <DockPanel LastChildFill='False'>
-                    <StackPanel DockPanel.Dock='Left' Orientation='Horizontal' VerticalAlignment='Center'>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width='Auto'/>
+                        <ColumnDefinition Width='*'/>
+                        <ColumnDefinition Width='Auto'/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column='0' Orientation='Horizontal' VerticalAlignment='Center'>
                         <Ellipse x:Name='StatusDot' Width='8' Height='8' Fill='#22C55E' Margin='0,0,8,0'/>
                         <TextBlock Text='Antigravity Quota' Foreground='#E5E7EB' FontSize='12' FontWeight='SemiBold' VerticalAlignment='Center'/>
                     </StackPanel>
 
-                    <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
+                    <TextBlock x:Name='VersionText' Grid.Column='1' Text='v1.1.1' Foreground='#6B7280' FontSize='10' HorizontalAlignment='Center' VerticalAlignment='Center' Margin='6,0' TextTrimming='CharacterEllipsis'/>
+
+                    <StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>
                         <Button x:Name='IntervalBtn' Style='{StaticResource HeaderBtn}' ToolTip='Click to change auto-refresh interval (Manual / 5m / 15m / 30m)' Margin='0,0,2,0'>
                             <TextBlock x:Name='IntervalText' Text='30m' FontSize='11' FontWeight='SemiBold'/>
                         </Button>
@@ -300,7 +308,7 @@ namespace AntigravityQuotaWidget
                                   Width='10' Height='10' Stretch='Uniform'/>
                         </Button>
                     </StackPanel>
-                </DockPanel>
+                </Grid>
             </Border>
 
             <Border DockPanel.Dock='Bottom' Height='22' Background='#161922' BorderBrush='#232836' BorderThickness='0,1,0,0' Padding='10,0'>

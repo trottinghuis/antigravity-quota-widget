@@ -36,6 +36,7 @@ extension NSColor {
 }
 
 enum QuotaLogic {
+    static let appVersion = "1.1.1"
     static let intervals: [Int] = [0, 300, 900, 1800] // Manual, 5m, 15m, 30m
     static let defaultIntervalIndex = 3               // 30m
 
@@ -653,7 +654,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         header.addSubview(statusDot)
 
         let titleLbl = makeLabel("Antigravity Quota", size: 12, weight: .semibold, color: NSColor(hex: "#E5E7EB"))
+        titleLbl.setContentCompressionResistancePriority(.required, for: .horizontal)
         header.addSubview(titleLbl)
+
+        let versionLbl = makeLabel("v\(QuotaLogic.appVersion)", size: 10, weight: .regular, color: NSColor(hex: "#6B7280"))
+        versionLbl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        header.addSubview(versionLbl)
 
         intervalBtn = makeHeaderButton(
             title: "30m",
@@ -737,6 +743,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             titleLbl.leadingAnchor.constraint(equalTo: statusDot.trailingAnchor, constant: 7),
             titleLbl.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+
+            versionLbl.leadingAnchor.constraint(equalTo: titleLbl.trailingAnchor, constant: 6),
+            versionLbl.lastBaselineAnchor.constraint(equalTo: titleLbl.lastBaselineAnchor),
+            versionLbl.trailingAnchor.constraint(lessThanOrEqualTo: intervalBtn.leadingAnchor, constant: -6),
 
             pinBtn.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -10),
             pinBtn.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -990,7 +1000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 let args = CommandLine.arguments
 if args.contains("--version") {
-    print("AntigravityQuotaWidget 1.1.0-macos")
+    print("AntigravityQuotaWidget \(QuotaLogic.appVersion)-macos")
     exit(0)
 }
 if args.contains("--self-test") {
